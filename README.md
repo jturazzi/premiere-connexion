@@ -21,10 +21,10 @@ Ce n'est **pas** un flux de réinitialisation de mot de passe oublié : un compt
 
 | Étape | Route | Description |
 |---|---|---|
-| 1. Identification | `GET/POST /premiere-connexion` | L'utilisateur saisit son identifiant AD (`samaccountname`). |
+| 1. Identification | `GET/POST /premiere-connexion` | L'utilisateur saisit son identifiant AD (`samaccountname`). Les formes `DOMAINE\jdupont` et `jdupont@domaine.lan` sont acceptées et normalisées. |
 | 2. Contrôle d'éligibilité | — | Le compte n'est éligible que si l'attribut AD custom `premiereconnexion` est renseigné. Sinon : *"Ce compte a déjà un mot de passe défini, contactez votre administrateur"*. |
 | 3. Vérification d'identité | `GET/POST /premiere-connexion/verification` | L'utilisateur saisit le mot de passe de vérification à usage unique communiqué par l'administrateur. Il est comparé (en chaîne stricte, `hash_equals`) à l'attribut `premiereconnexion`. Étape protégée par rate-limiting (5 tentatives/minute par IP, 20/heure par identifiant). |
-| 4. Définition du mot de passe | `GET/POST /premiere-connexion/mot-de-passe` | L'utilisateur choisit son mot de passe définitif (12 caractères min., majuscule, minuscule, chiffre, symbole — avec retour visuel en temps réel). Il est écrit dans l'attribut LDAP `unicodePwd` via le compte de service. |
+| 4. Définition du mot de passe | `GET/POST /premiere-connexion/mot-de-passe` | L'utilisateur choisit son mot de passe définitif (12 caractères min., majuscule, minuscule, chiffre, symbole, ne contenant pas l'identifiant — avec retour visuel en temps réel). Un refus par la stratégie de mot de passe AD (historique, etc.) est affiché comme tel. Il est écrit dans l'attribut LDAP `unicodePwd` via le compte de service. |
 | 5. Terminé | — | Confirmation. L'attribut `premiereconnexion` est remis à `null` : le compte ne peut plus repasser par ce flux. |
 
 La progression entre les étapes est protégée côté serveur par le middleware `EnsureFirstLoginStepCompleted` (`app/Http/Middleware/EnsureFirstLoginStepCompleted.php`), qui s'appuie sur des flags en session — impossible d'accéder directement à `/mot-de-passe` sans avoir réussi les étapes précédentes.
@@ -136,10 +136,9 @@ php artisan test
 
 Les tests LDAP utilisent [`DirectoryEmulator`](https://ldaprecord.com/docs/laravel/v3/testing/) (annuaire en mémoire, aucune connexion réelle nécessaire) :
 
-- `tests/Feature/FirstLoginFlowTest.php` — flux complet bout en bout, contrôle d'éligibilité, rejet d'un mauvais code de vérification
-- `tests/Unit/FirstLoginServiceTest.php` — comparaison du code de vérification
-- `tests/Unit/SetPasswordRequestTest.php` — règles de complexité du mot de passe
-- `tests/Unit/LdapErrorMapperTest.php` — traduction des codes d'erreur AD en messages utilisateur
+- `tests/Feature/FirstLogin/` — une classe par étape (identification, vérification, mot de passe), flux complet bout en bout, indisponibilité de l'annuaire, rate-limiting
+- `tests/Feature/FirstLoginServiceTest.php` — éligibilité et comparaison du code de vérification
+- `tests/Unit/LdapErrorMapperTest.php` — traduction des erreurs AD (codes de bind, refus par la stratégie de mot de passe) en messages utilisateur
 
 ## Structure du projet
 
@@ -163,6 +162,8 @@ docs/ad/                                                 # runbooks d'administra
 - Connexion AD exclusivement en LDAPS (port 636), jamais en clair
 - Comparaison du code de vérification en temps constant (`hash_equals`)
 - Rate-limiting dédié sur l'étape de vérification d'identité (`AppServiceProvider`)
-- Tentatives échouées de vérification d'identité journalisées sur le canal `ldap-security`
+- Tentatives échouées de vérification d'identité, refus par la stratégie AD et mots de passe définis journalisés sur le canal `ldap-security`
+- Identifiant de session régénéré à chaque étape franchie (anti-fixation de session)
+- Dépassement du rate-limiting affiché comme erreur de formulaire (« Trop de tentatives… ») plutôt qu'une page 429 brute
 - Le compte de service AD n'a que des droits délégués minimaux (pas d'administration du domaine)
 - L'attribut `premiereconnexion` est effacé après usage : un compte ne peut traverser ce flux qu'une seule fois

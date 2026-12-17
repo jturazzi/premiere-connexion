@@ -3,6 +3,7 @@
 namespace Tests\Feature\FirstLogin;
 
 use Illuminate\Support\Facades\Log;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class IdentifyStepTest extends FirstLoginTestCase
 {
@@ -72,6 +73,48 @@ class IdentifyStepTest extends FirstLoginTestCase
 
         $this->post(route('first-login.identify.submit'), [
             'samaccountname' => 'inconnu',
-        ])->assertStatus(429);
+        ])->assertSessionHasErrors(['samaccountname' => 'Trop de tentatives. Veuillez réessayer dans 1 minute.']);
+    }
+
+    public static function domainQualifiedIdentifiers(): array
+    {
+        return [
+            'NetBIOS' => ['COMPANY\\jdupont'],
+            'UPN' => ['jdupont@company.lan'],
+            'espaces' => ['  jdupont  '],
+        ];
+    }
+
+    #[DataProvider('domainQualifiedIdentifiers')]
+    public function test_domain_qualified_identifier_is_normalized(string $input): void
+    {
+        $this->createEligibleUser('jdupont', 'ABC123');
+
+        $response = $this->post(route('first-login.identify.submit'), [
+            'samaccountname' => $input,
+        ]);
+
+        $response->assertRedirect(route('first-login.verify'));
+        $this->assertSame('jdupont', session('first_login.samaccountname'));
+    }
+
+    public function test_identifier_longer_than_ad_limit_is_rejected(): void
+    {
+        $response = $this->post(route('first-login.identify.submit'), [
+            'samaccountname' => str_repeat('a', 21),
+        ]);
+
+        $response->assertSessionHasErrors('samaccountname');
+    }
+
+    public function test_session_id_is_regenerated_after_identification(): void
+    {
+        $this->createEligibleUser('jdupont', 'ABC123');
+        $this->get(route('first-login.identify'));
+        $before = session()->getId();
+
+        $this->post(route('first-login.identify.submit'), ['samaccountname' => 'jdupont']);
+
+        $this->assertNotSame($before, session()->getId());
     }
 }

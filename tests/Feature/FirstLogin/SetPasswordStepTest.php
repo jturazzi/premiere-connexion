@@ -135,6 +135,29 @@ class SetPasswordStepTest extends FirstLoginTestCase
         }
 
         $this->post(route('first-login.password.submit'), [])
-            ->assertStatus(429);
+            ->assertSessionHasErrors(['password' => 'Trop de tentatives. Veuillez réessayer dans 1 minute.']);
+    }
+
+    public function test_password_containing_the_identifier_is_rejected(): void
+    {
+        $this->createEligibleUser('jdupont', 'ABC123');
+        $this->markAsIdentityVerified('jdupont');
+
+        $response = $this->post(route('first-login.password.submit'), [
+            'password' => 'JDupont!2024xyz',
+            'password_confirmation' => 'JDupont!2024xyz',
+        ]);
+
+        $response->assertSessionHasErrors([
+            'password' => 'Le mot de passe ne doit pas contenir votre identifiant.',
+        ]);
+    }
+
+    public function test_password_page_exposes_the_current_account(): void
+    {
+        $this->markAsIdentityVerified('jdupont');
+
+        $this->get(route('first-login.password'))
+            ->assertInertia(fn ($page) => $page->where('samaccountname', 'jdupont'));
     }
 }

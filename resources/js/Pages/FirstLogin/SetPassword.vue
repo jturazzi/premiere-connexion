@@ -1,11 +1,17 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useForm } from '@inertiajs/vue3';
 import FirstLoginLayout from '@/Components/FirstLoginLayout.vue';
 import InputLabel from '@/Components/InputLabel.vue';
 import TextInput from '@/Components/TextInput.vue';
 import InputError from '@/Components/InputError.vue';
 import PrimaryButton from '@/Components/PrimaryButton.vue';
+
+const props = defineProps({
+    samaccountname: { type: String, default: null },
+});
+
+const showPassword = ref(false);
 
 const form = useForm({
     password: '',
@@ -19,6 +25,14 @@ const checks = computed(() => ({
     number: /\p{N}/u.test(form.password),
     // aligné sur la règle backend Password::symbols() (\p{Z}|\p{S}|\p{P})
     symbol: /[\p{Z}\p{S}\p{P}]/u.test(form.password),
+    // aligné sur la règle backend (complexité AD) : identifiant absent du mot de passe
+    noUsername:
+        form.password.length > 0 &&
+        !(
+            props.samaccountname &&
+            props.samaccountname.length >= 3 &&
+            form.password.toLowerCase().includes(props.samaccountname.toLowerCase())
+        ),
     match: form.password.length > 0 && form.password === form.password_confirmation,
 }));
 
@@ -28,6 +42,7 @@ const rules = [
     { key: 'lowercase', label: 'Une minuscule' },
     { key: 'number', label: 'Un chiffre' },
     { key: 'symbol', label: 'Un symbole' },
+    { key: 'noUsername', label: 'Ne contient pas votre identifiant' },
     { key: 'match', label: 'Les deux mots de passe sont identiques' },
 ];
 
@@ -39,18 +54,28 @@ function submit() {
 </script>
 
 <template>
-    <FirstLoginLayout title="Définir votre mot de passe" :step="3">
+    <FirstLoginLayout title="Définir votre mot de passe" :step="3" :account="samaccountname">
         <form @submit.prevent="submit" class="space-y-5">
             <div>
                 <InputLabel for="password">Nouveau mot de passe</InputLabel>
-                <TextInput
-                    id="password"
-                    v-model="form.password"
-                    type="password"
-                    autocomplete="new-password"
-                    autofocus
-                    class="mt-1.5"
-                />
+                <div class="relative mt-1.5">
+                    <TextInput
+                        id="password"
+                        v-model="form.password"
+                        :type="showPassword ? 'text' : 'password'"
+                        autocomplete="new-password"
+                        autofocus
+                        class="pr-20"
+                    />
+                    <button
+                        type="button"
+                        class="absolute inset-y-0 right-0 px-3 text-xs font-medium text-gray-500 hover:text-gray-700 focus:outline-none focus:text-indigo-600"
+                        :aria-pressed="showPassword"
+                        @click="showPassword = !showPassword"
+                    >
+                        {{ showPassword ? 'Masquer' : 'Afficher' }}
+                    </button>
+                </div>
                 <InputError :message="form.errors.password" />
             </div>
 
@@ -59,13 +84,13 @@ function submit() {
                 <TextInput
                     id="password_confirmation"
                     v-model="form.password_confirmation"
-                    type="password"
+                    :type="showPassword ? 'text' : 'password'"
                     autocomplete="new-password"
                     class="mt-1.5"
                 />
             </div>
 
-            <ul class="grid grid-cols-1 gap-1.5 rounded-lg bg-gray-50 p-3 text-sm sm:grid-cols-2">
+            <ul aria-live="polite" class="grid grid-cols-1 gap-1.5 rounded-lg bg-gray-50 p-3 text-sm sm:grid-cols-2">
                 <li
                     v-for="rule in rules"
                     :key="rule.key"

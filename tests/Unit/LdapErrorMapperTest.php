@@ -3,6 +3,9 @@
 namespace Tests\Unit;
 
 use App\Support\LdapErrorMapper;
+use LdapRecord\DetailedError;
+use LdapRecord\Exceptions\ConstraintViolationException;
+use LdapRecord\Exceptions\InsufficientAccessException;
 use LdapRecord\LdapRecordException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -39,6 +42,25 @@ class LdapErrorMapperTest extends TestCase
         $exception = new LdapRecordException('AcceptSecurityContext error, data 52E, v3839');
 
         $this->assertSame('Identifiant ou mot de passe invalide.', LdapErrorMapper::toUserMessage($exception));
+    }
+
+    public function test_password_policy_violation_gets_an_explicit_message(): void
+    {
+        $exception = ConstraintViolationException::withDetailedError(
+            new LdapRecordException('Constraint violation'),
+            new DetailedError(19, 'Constraint violation', '0000052D: SvcErr: DSID-031A1254, problem 5003 (WILL_NOT_PERFORM), data 0')
+        );
+
+        $this->assertTrue(LdapErrorMapper::isPasswordPolicyViolation($exception));
+        $this->assertSame(LdapErrorMapper::PASSWORD_POLICY_MESSAGE, LdapErrorMapper::toUserMessage($exception));
+    }
+
+    public function test_insufficient_access_is_flagged_as_a_configuration_error(): void
+    {
+        $exception = new InsufficientAccessException('Insufficient access');
+
+        $this->assertTrue(LdapErrorMapper::isConfigurationError($exception));
+        $this->assertFalse(LdapErrorMapper::isPasswordPolicyViolation($exception));
     }
 
     public function test_unknown_code_falls_back_to_a_generic_message(): void

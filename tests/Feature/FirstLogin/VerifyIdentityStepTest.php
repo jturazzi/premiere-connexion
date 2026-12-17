@@ -88,6 +88,14 @@ class VerifyIdentityStepTest extends FirstLoginTestCase
 
         $this->post(route('first-login.verify.submit'), [
             'code' => 'WRONG-CODE',
-        ])->assertStatus(429);
+        ])->assertSessionHasErrors(['code' => 'Trop de tentatives. Veuillez réessayer dans 1 minute.']);
+    }
+
+    public function test_verify_page_exposes_the_current_account(): void
+    {
+        $this->markAsIdentified('jdupont');
+
+        $this->get(route('first-login.verify'))
+            ->assertInertia(fn ($page) => $page->where('samaccountname', 'jdupont'));
     }
 }

@@ -29,10 +29,14 @@ function submit() {
                     v-model="form.samaccountname"
                     type="text"
                     autocomplete="username"
+                    autocapitalize="none"
+                    spellcheck="false"
+                    maxlength="64"
                     autofocus
                     placeholder="jean.dupont"
                     class="mt-1.5"
                 />
+                <p class="mt-1.5 text-xs text-gray-400">Le même identifiant que pour ouvrir votre session Windows.</p>
                 <InputError :message="form.errors.samaccountname" />
             </div>
 
